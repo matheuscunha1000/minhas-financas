@@ -30,3 +30,5 @@ No app, toque em Sincronizar no card Corretora e digite a senha do app. Depois d
 
 ## Cuidado
 Nunca coloque as chaves, nem arquivos de dados exportados do dashboard, no GitHub.
+
+Publicado em 23/12/2026
