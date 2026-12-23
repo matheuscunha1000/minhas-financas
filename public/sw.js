@@ -1,5 +1,5 @@
 // Guarda o app no aparelho para abrir sem internet. Não toca nos dados do usuário.
-const CACHE = 'financas-54acc61e2d';
+const CACHE = 'financas-44041624c2';
 const FILES = ['./', 'manifest.webmanifest', 'icone-180.png', 'icone-192.png', 'icone-512.png', 'icone-mascara-512.png'];
 
 self.addEventListener('install', e => {

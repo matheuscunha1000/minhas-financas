@@ -146,8 +146,52 @@ export function mapAccount(x) {
   return { card: false, ext: x.id, name, num: last4, kind: x.subtype === 'SAVINGS_ACCOUNT' ? 'Poupança' : 'Conta corrente', value: cents(num(x.balance) ?? 0) };
 }
 
+/* ---------- entradas e gastos ---------- */
+const MONTHS = 12; // o Pluggy entrega até 12 meses
+const day = ms => new Date(ms - 3 * 36e5).toISOString().slice(0, 10); // dia no horário de Brasília
+
+export function firstDay(now = Date.now()) {
+  const [y, m] = day(now).split('-').map(Number);
+  return new Date(Date.UTC(y, m - MONTHS, 1)).toISOString().slice(0, 10);
+}
+
+export function mapMove(x, card, today) {
+  const raw = num(x.amountInAccountCurrency) ?? (brl(x) ? num(x.amount) : null);
+  const at = Date.parse(x.date);
+  if (!raw || Number.isNaN(at)) return null;
+  // meia-noite exata em UTC é só a data; com hora, converto para Brasília
+  const d = /T00:00:00(\.0+)?Z$|^\d{4}-\d\d-\d\d$/.test(x.date) ? x.date.slice(0, 10) : day(at);
+  if (d > today) return null; // parcela futura ou pagamento agendado
+  // no cartão o sinal vem invertido, então a direção sai do tipo
+  const out = x.type === 'DEBIT' || (x.type !== 'CREDIT' && (card ? raw > 0 : raw < 0));
+  const { payer, receiver } = x.paymentData ?? {};
+  const doc = p => String(p?.documentNumber?.value ?? '').replace(/\D/g, '');
+  const text = String(x.description || x.descriptionRaw || 'Sem descrição').replace(/\s+/g, ' ').trim();
+  const who = String((out ? receiver : payer)?.name ?? '').trim();
+  const full = who && !text.toLowerCase().includes(who.toLowerCase()) ? `${text} ${who}` : text;
+  const shop = String(x.merchant?.name || x.merchant?.businessName || '').trim();
+  const m = { id: String(x.id), d, v: cents(out ? -Math.abs(raw) : Math.abs(raw)), n: (shop || full).slice(0, 90), acc: x.accountId };
+  if (shop) m.t = full.slice(0, 90);
+  if (x.category) m.c = String(x.category).slice(0, 60);
+  if (card) m.k = 1;
+  if (doc(payer) && doc(payer) === doc(receiver)) m.eu = 1; // mesmo CPF dos dois lados; o CPF não sai daqui
+  return m;
+}
+
+async function moves(env, accountId, card, from) {
+  const out = [], today = day(Date.now());
+  let query = `accountId=${accountId}&dateFrom=${from}`;
+  for (let i = 0; i < 6; i++) {
+    const r = await get(env, `/v2/transactions?${query}`);
+    out.push(...(r.results ?? []).map(x => mapMove({ accountId, ...x }, card, today)).filter(Boolean));
+    if (!r.next) return { list: out, cut: false };
+    query = String(r.next).replace(/^[^?]*\?/, '');
+  }
+  return { list: out, cut: true };
+}
+
 async function readItem(env, { id, label }) {
-  const base = { id, nome: label || 'Conexão', ok: false, contas: [], cartoes: [], ativos: [], aviso: '' };
+  const base = { id, nome: label || 'Conexão', ok: false, contas: [], cartoes: [], ativos: [], movs: null, desde: firstDay(), aviso: '' };
   try {
     const item = await get(env, `/items/${id}`);
     base.nome = label || item.connector?.name || base.nome;
@@ -162,7 +206,16 @@ async function readItem(env, { id, label }) {
     if (item.status === 'OUTDATED' || item.status === 'WAITING_USER_INPUT') notes.push('O banco não atualizou na última tentativa, então os valores podem estar atrasados.');
     if (foreign) notes.push('Contas ou investimentos em outra moeda ficaram de fora.');
     if (acc.some(a => a.card && a.semLimite)) notes.push('Um cartão veio sem limite. Preencha o limite à mão.');
-    return { ...base, ok: true, aviso: notes.join(' '), contas: acc.filter(a => !a.card), cartoes: acc.filter(a => a.card), ativos: investments.filter(brl).map(mapInvestment).filter(Boolean) };
+    let movs = null;
+    try {
+      const read = await Promise.all(accounts.filter(brl).map(a => moves(env, a.id, a.type === 'CREDIT', base.desde)));
+      movs = read.flatMap(r => r.list);
+      if (read.some(r => r.cut)) notes.push('São muitos lançamentos, então os mais antigos podem ter ficado de fora.');
+    } catch (e) {
+      if (e instanceof Fail && e.body.erro === 'pluggy_chave') throw e;
+      notes.push('Os saldos vieram, mas as entradas e os gastos não. Tente de novo mais tarde.');
+    }
+    return { ...base, ok: true, movs, aviso: notes.join(' '), contas: acc.filter(a => !a.card), cartoes: acc.filter(a => a.card), ativos: investments.filter(brl).map(mapInvestment).filter(Boolean) };
   } catch (e) {
     if (e instanceof Fail && e.body.erro === 'pluggy_chave') throw e;
     return { ...base, aviso: `Não consegui ler agora (${e instanceof Fail ? e.body.detalhe : 'rede'}).` };

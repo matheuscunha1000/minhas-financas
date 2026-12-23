@@ -1,7 +1,7 @@
 {
  "name": "Minhas finanças",
  "short_name": "Finanças",
- "description": "Contas, cartões e investimentos em uma tela.",
+ "description": "Contas, gastos e investimentos em uma tela.",
  "lang": "pt-BR",
  "id": "./",
  "start_url": "./",
