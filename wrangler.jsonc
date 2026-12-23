@@ -1,0 +1,12 @@
+{
+  "name": "minhas-financas",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "keep_vars": true,
+  "assets": { "directory": "./public", "run_worker_first": ["/api/*"] },
+  // freio contra quem tentar adivinhar a senha
+  "ratelimits": [
+    { "name": "LIMITE", "namespace_id": "4101", "simple": { "limit": 5, "period": 60 } },
+    { "name": "LIMITE_GERAL", "namespace_id": "4102", "simple": { "limit": 30, "period": 60 } }
+  ]
+}
